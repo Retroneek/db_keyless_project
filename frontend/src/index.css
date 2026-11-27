@@ -1,0 +1,52 @@
+:root {
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 100%;
+  line-height: 1.5;
+  color-scheme: light;
+  color: #182339;
+  background: #f4f6fa;
+  font-synthesis: none;
+
+  --ink: #182339;
+  --muted: #53627a;
+  --line: #dce3ee;
+  --surface: #fff;
+  --nav: #151f35;
+  --accent: #354ec5;
+  --accent-hover: #293eab;
+  --focus: #4562de;
+  --radius: 0.875rem;
+  --page-width: 72rem;
+  --page-gutter: clamp(1rem, 4vw, 2rem);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+:where(button, input):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+#root {
+  min-height: 100svh;
+}

@@ -1,0 +1,47 @@
+[
+  {
+    "id": "V001",
+    "make": "Toyota",
+    "model": "Corolla",
+    "year": 2024,
+    "licensePlate": "ABC-1234",
+    "availability": "Available",
+    "pricePerDay": 45
+  },
+  {
+    "id": "V002",
+    "make": "Ford",
+    "model": "Explorer",
+    "year": 2022,
+    "licensePlate": "XYZ-9876",
+    "availability": "Rented",
+    "pricePerDay": 85
+  },
+  {
+    "id": "V003",
+    "make": "Tesla",
+    "model": "Model 3",
+    "year": 2023,
+    "licensePlate": "EV-001",
+    "availability": "Available",
+    "pricePerDay": 70
+  },
+  {
+    "id": "V004",
+    "make": "Honda",
+    "model": "Civic",
+    "year": 2021,
+    "licensePlate": "LMN-4567",
+    "availability": "Maintenance",
+    "pricePerDay": 40
+  },
+  {
+    "id": "V005",
+    "make": "Chevrolet",
+    "model": "Tahoe",
+    "year": 2024,
+    "licensePlate": "QRS-3456",
+    "availability": "Available",
+    "pricePerDay": 110
+  }
+]
