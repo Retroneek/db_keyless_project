@@ -16,8 +16,11 @@ function App() {
   const [yearFilter, setYearFilter] = useState('');
 
   useEffect(() => {
-    fetch('/vehicles.json')
-      .then((response) => response.json())
+    fetch('/api/vehicles')
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })
       .then((data) => setVehicles(data))
       .catch((error) => console.error("Failed to load vehicles data:", error));
   }, []);

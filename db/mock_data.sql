@@ -1004,3 +1004,7 @@ INSERT INTO Vehicle (VehicleID, Make, Model, Year, LicensePlate, ConditionStatus
   ('VEH-998', 'Toyota', 'Yaris', 2017, 'YMZ-4999', 'Needs Maintenance', 'Maintenance', 30),
   ('VEH-999', 'Toyota', 'Yaris', 2020, 'PYN-3923', 'Excellent', 'Available', 38),
   ('VEH-1000', 'Toyota', 'Yaris iA', 2017, 'DEK-7314', 'Good', 'Available', 38);
+
+-- Demo customer used by the front end until there is a login.
+INSERT INTO Customer (CustomerID, FirstName, LastName, PhoneNumber, DriversLicenseNumber) VALUES
+  ('CUST-001', 'Alex', 'Morgan', '540-555-0142', 'VA-T12345678');
