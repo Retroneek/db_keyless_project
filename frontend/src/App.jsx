@@ -5,25 +5,55 @@ import VehicleGrid from './VehicleGrid';
 import ReservePage from './ReservePage';
 import './App.css';
 
+// Demo customer seeded by db/mock_data.sql; replace once there is a login.
+const CUSTOMER_ID = 'CUST-001';
+
+// fetch() wrapper: parses JSON and turns API error bodies ({ error: "..." }) into thrown Errors.
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(body?.error || `Request failed (HTTP ${response.status})`);
+  }
+  return body;
+}
+
 function App() {
   const [activePage, setActivePage] = useState('find');
   const [vehicles, setVehicles] = useState([]);
   const [selectedVehicle, setSelectedVehicle] = useState(null);
   const [bookings, setBookings] = useState([]);
+  const [bookingsLoading, setBookingsLoading] = useState(false);
+  const [bookingsError, setBookingsError] = useState('');
 
   const [availableOnly, setAvailableOnly] = useState(false);
   const [selectedMakes, setSelectedMakes] = useState([]);
   const [yearFilter, setYearFilter] = useState('');
 
+  const loadVehicles = () =>
+    api('/api/vehicles')
+      .then(setVehicles)
+      .catch((error) => console.error('Failed to load vehicles:', error));
+
+  const loadBookings = () => {
+    setBookingsLoading(true);
+    setBookingsError('');
+    return api(`/api/customers/${CUSTOMER_ID}/bookings`)
+      .then(setBookings)
+      .catch((error) => setBookingsError(error.message))
+      .finally(() => setBookingsLoading(false));
+  };
+
   useEffect(() => {
-    fetch('/api/vehicles')
-      .then((response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then((data) => setVehicles(data))
-      .catch((error) => console.error("Failed to load vehicles data:", error));
+    loadVehicles();
   }, []);
+
+  // Navigate between pages; re-fetch bookings each time My Bookings is opened
+  // so it always reflects the database.
+  const goToPage = (page) => {
+    setActivePage(page);
+    if (page === 'bookings') loadBookings();
+  };
 
   const filteredVehicles = vehicles.filter((vehicle) => {
     const matchesAvailability = availableOnly ? vehicle.availability === 'Available' : true;
@@ -38,26 +68,22 @@ function App() {
     setActivePage('reserve');
   };
 
-  const handleConfirmBooking = ({ startDate, endDate, totalPrice }) => {
-    const newBooking = {
-      bookingNumber: String(100001 + bookings.length),
-      vehicle: selectedVehicle,
-      startDate,
-      endDate,
-      totalPrice,
-      status: 'Active',
-    };
-
-    setBookings((prev) => [newBooking, ...prev]);
-
-    setVehicles((prev) =>
-      prev.map((v) =>
-        v.id === selectedVehicle.id ? { ...v, availability: 'Rented' } : v
-      )
-    );
+  // Throws on failure so ReservePage can show the server's message (e.g. a date clash).
+  const handleConfirmBooking = async ({ startDate, endDate }) => {
+    await api('/api/bookings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customerId: CUSTOMER_ID,
+        vehicleId: selectedVehicle.id,
+        startDate,
+        endDate,
+      }),
+    });
 
     setSelectedVehicle(null);
-    setActivePage('bookings');
+    goToPage('bookings');
+    loadVehicles();
   };
 
   const handleCancelReserve = () => {
@@ -67,7 +93,7 @@ function App() {
 
   return (
     <>
-      <Navbar activePage={activePage} setActivePage={setActivePage} />
+      <Navbar activePage={activePage} setActivePage={goToPage} />
 
       <main className="app-content">
         {activePage === 'find' && (
@@ -109,7 +135,16 @@ function App() {
               <p>Find your reservations, review rental dates and track payments.</p>
             </header>
 
-            {bookings.length === 0 ? (
+            {bookingsError ? (
+              <p className="vehicle-empty" role="alert">
+                Couldn't load your bookings: {bookingsError}{' '}
+                <button type="button" className="button button--secondary" onClick={loadBookings}>
+                  Retry
+                </button>
+              </p>
+            ) : bookingsLoading && bookings.length === 0 ? (
+              <p className="vehicle-empty">Loading bookings…</p>
+            ) : bookings.length === 0 ? (
               <p className="vehicle-empty">
                 No bookings yet. Reserve a vehicle from Find a Car to see it here.
               </p>
@@ -133,8 +168,16 @@ function App() {
                     </p>
                     <div className="vehicle-card-footer">
                       <p className="vehicle-price">
-                        Total: <strong>${booking.totalPrice.toFixed(2)}</strong>
+                        Total:{' '}
+                        <strong>
+                          {booking.totalPrice != null ? `$${booking.totalPrice.toFixed(2)}` : '—'}
+                        </strong>
                       </p>
+                      {booking.paymentStatus && (
+                        <span className="vehicle-status" data-status={booking.paymentStatus}>
+                          Payment: {booking.paymentStatus}
+                        </span>
+                      )}
                     </div>
                   </article>
                 ))}

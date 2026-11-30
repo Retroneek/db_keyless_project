@@ -7,15 +7,31 @@ from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 
-VEHICLE_COLUMNS = """
-    VehicleID           AS id,
-    Make                AS make,
-    Model               AS model,
-    Year                AS year,
-    LicensePlate        AS licensePlate,
-    ConditionStatus     AS conditionStatus,
-    CurrentAvailability AS availability,
-    DailyRate           AS pricePerDay
+# Availability is derived from bookings rather than read from the stored
+# CurrentAvailability column, so it can never drift out of sync:
+#   - 'Maintenance' is set by staff in the Vehicle table and always wins;
+#   - 'Rented' means an Active booking covers today's date;
+#   - otherwise the car is 'Available'.
+# The query needs the Vehicle table aliased as `v` and one parameter: today's date.
+VEHICLE_SELECT = """
+    SELECT v.VehicleID       AS id,
+           v.Make            AS make,
+           v.Model           AS model,
+           v.Year            AS year,
+           v.LicensePlate    AS licensePlate,
+           v.ConditionStatus AS conditionStatus,
+           CASE
+               WHEN v.CurrentAvailability = 'Maintenance' THEN 'Maintenance'
+               WHEN EXISTS (
+                   SELECT 1 FROM Booking b
+                   WHERE b.VehicleID = v.VehicleID
+                     AND b.BookingStatus = 'Active'
+                     AND %(today)s BETWEEN b.StartDate AND b.EndDate
+               ) THEN 'Rented'
+               ELSE 'Available'
+           END               AS availability,
+           v.DailyRate       AS pricePerDay
+    FROM Vehicle v
 """
 
 CUSTOMER_COLUMNS = """
@@ -92,7 +108,7 @@ def rental_days(start, end):
 def vehicles():
     db = connect()
     cursor = db.cursor(dictionary=True)
-    cursor.execute(f"SELECT {VEHICLE_COLUMNS} FROM Vehicle ORDER BY DailyRate")
+    cursor.execute(VEHICLE_SELECT + " ORDER BY v.DailyRate", {"today": date.today()})
     cars = cursor.fetchall()
     db.close()
     return jsonify([clean_vehicle(car) for car in cars])
@@ -100,14 +116,31 @@ def vehicles():
 
 @app.route("/api/vehicles/<vehicle_id>")
 def one_vehicle(vehicle_id):
+    """One car, plus `bookedDates`: its current and upcoming Active bookings,
+    so the Reserve page can show which dates are already taken."""
+    today = date.today()
     db = connect()
     cursor = db.cursor(dictionary=True)
-    cursor.execute(f"SELECT {VEHICLE_COLUMNS} FROM Vehicle WHERE VehicleID = %s", (vehicle_id,))
+    cursor.execute(
+        VEHICLE_SELECT + " WHERE v.VehicleID = %(id)s",
+        {"today": today, "id": vehicle_id},
+    )
     car = cursor.fetchone()
-    db.close()
-
     if car is None:
+        db.close()
         return jsonify(error="car not found"), 404
+
+    cursor.execute(
+        """SELECT StartDate, EndDate FROM Booking
+           WHERE VehicleID = %s AND BookingStatus = 'Active' AND EndDate >= %s
+           ORDER BY StartDate""",
+        (vehicle_id, today),
+    )
+    car["bookedDates"] = [
+        {"startDate": row["StartDate"].isoformat(), "endDate": row["EndDate"].isoformat()}
+        for row in cursor.fetchall()
+    ]
+    db.close()
     return jsonify(clean_vehicle(car))
 
 

@@ -1,9 +1,32 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
 function ReservePage({ vehicle, onConfirm, onCancel }) {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  // Current and upcoming Active bookings for this car: [{ startDate, endDate }]
+  const [bookedDates, setBookedDates] = useState([]);
+
+  useEffect(() => {
+    let ignore = false;
+    fetch(`/api/vehicles/${encodeURIComponent(vehicle.id)}`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (!ignore && data?.bookedDates) setBookedDates(data.bookedDates);
+      })
+      .catch((err) => console.error('Failed to load booked dates:', err));
+    return () => {
+      ignore = true;
+    };
+  }, [vehicle.id]);
+
+  // ISO date strings (YYYY-MM-DD) compare correctly as plain strings.
+  // Mirrors the server's rule: ranges that share any day conflict.
+  const clash =
+    startDate && endDate
+      ? bookedDates.find((b) => startDate <= b.endDate && endDate >= b.startDate)
+      : null;
 
   // Calculate rental days (minimum 1 day when start and end are the same date)
   const calculateDays = () => {
@@ -17,7 +40,7 @@ function ReservePage({ vehicle, onConfirm, onCancel }) {
   const days = calculateDays();
   const totalPrice = days > 0 ? days * vehicle.pricePerDay : 0;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!startDate || !endDate) {
@@ -30,8 +53,20 @@ function ReservePage({ vehicle, onConfirm, onCancel }) {
       return;
     }
 
+    if (clash) {
+      setError(`This car is already booked from ${clash.startDate} to ${clash.endDate}.`);
+      return;
+    }
+
     setError('');
-    onConfirm({ startDate, endDate, days, totalPrice });
+    setSubmitting(true);
+    try {
+      // On success the parent navigates away, so state only needs resetting on failure.
+      await onConfirm({ startDate, endDate });
+    } catch (err) {
+      setError(err.message || 'Could not complete the reservation. Please try again.');
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -55,6 +90,18 @@ function ReservePage({ vehicle, onConfirm, onCancel }) {
         <div>
           <strong>${vehicle.pricePerDay}</strong>/day
         </div>
+        {bookedDates.length > 0 && (
+          <div style={{ marginTop: '10px', fontSize: '14px', color: '#555' }}>
+            <strong>Already booked:</strong>
+            <ul style={{ margin: '4px 0 0 0', paddingLeft: '20px' }}>
+              {bookedDates.map((b) => (
+                <li key={`${b.startDate}-${b.endDate}`}>
+                  {b.startDate} to {b.endDate}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
@@ -84,7 +131,7 @@ function ReservePage({ vehicle, onConfirm, onCancel }) {
         </div>
 
         {error && (
-          <div style={{ color: 'red', fontSize: '14px' }}>{error}</div>
+          <div role="alert" style={{ color: 'red', fontSize: '14px' }}>{error}</div>
         )}
 
         {days > 0 && (
@@ -97,15 +144,17 @@ function ReservePage({ vehicle, onConfirm, onCancel }) {
         <div style={{ display: 'flex', gap: '10px' }}>
           <button
             type="submit"
+            disabled={submitting}
             style={{
               padding: '10px 20px',
               backgroundColor: '#222',
               color: '#fff',
               border: 'none',
-              cursor: 'pointer'
+              cursor: submitting ? 'wait' : 'pointer',
+              opacity: submitting ? 0.7 : 1,
             }}
           >
-            Confirm Reservation
+            {submitting ? 'Reserving…' : 'Confirm Reservation'}
           </button>
           <button
             type="button"

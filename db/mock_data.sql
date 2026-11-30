@@ -1007,4 +1007,34 @@ INSERT INTO Vehicle (VehicleID, Make, Model, Year, LicensePlate, ConditionStatus
 
 -- Demo customer used by the front end until there is a login.
 INSERT INTO Customer (CustomerID, FirstName, LastName, PhoneNumber, DriversLicenseNumber) VALUES
-  ('CUST-001', 'Alex', 'Morgan', '540-555-0142', 'VA-T12345678');
+  ('CUST-001', 'Alex', 'Morgan', '540-555-0142', 'VA-T12345678'),
+  ('CUST-002', 'Jordan', 'Lee', '540-555-0187', 'VA-T87654321');
+
+-- The API derives 'Rented' from Active bookings that cover today (the stored
+-- CurrentAvailability column only matters for 'Maintenance'). To have some
+-- rented cars in the demo, every 50th car that isn't in maintenance (19) gets a current booking
+-- for CUST-002, so they don't clutter the demo customer's My Bookings.
+-- Dates are relative to the day this script is loaded: each booking started
+-- 0-3 days ago and ends 1-6 days from now.
+INSERT INTO Booking (BookingNumber, CustomerID, VehicleID, StartDate, EndDate, BookingStatus)
+SELECT CONCAT('BKG-SEED-', SUBSTRING(VehicleID, 5)),
+       'CUST-002',
+       VehicleID,
+       CURDATE() - INTERVAL (CAST(SUBSTRING(VehicleID, 5) AS UNSIGNED) MOD 4) DAY,
+       CURDATE() + INTERVAL (1 + CAST(SUBSTRING(VehicleID, 5) AS UNSIGNED) MOD 6) DAY,
+       'Active'
+FROM Vehicle
+WHERE CurrentAvailability = 'Available'
+  AND CAST(SUBSTRING(VehicleID, 5) AS UNSIGNED) MOD 50 = 7;
+
+-- One paid payment per seeded booking, priced the same way as the API
+-- (DailyRate x days, minimum one day).
+INSERT INTO Payment (PaymentNumber, BookingNumber, AmountDue, PaymentStatus, PaymentDate)
+SELECT CONCAT('PAY-SEED-', SUBSTRING(b.VehicleID, 5)),
+       b.BookingNumber,
+       v.DailyRate * GREATEST(1, DATEDIFF(b.EndDate, b.StartDate)),
+       'Paid',
+       b.StartDate
+FROM Booking b
+JOIN Vehicle v ON v.VehicleID = b.VehicleID
+WHERE b.BookingNumber LIKE 'BKG-SEED-%';

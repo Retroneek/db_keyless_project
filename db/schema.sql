@@ -30,7 +30,9 @@ CREATE TABLE Booking (
     BookingStatus VARCHAR(50) NOT NULL CHECK (BookingStatus IN ('Active', 'Completed', 'Cancelled')),
     FOREIGN KEY (CustomerID) REFERENCES Customer(CustomerID),
     FOREIGN KEY (VehicleID) REFERENCES Vehicle(VehicleID),
-    CHECK (EndDate >= StartDate)
+    CHECK (EndDate >= StartDate),
+    -- Serves the "is this car booked on these dates?" lookups (availability and clash checks).
+    INDEX idx_booking_vehicle_dates (VehicleID, BookingStatus, StartDate, EndDate)
 );
 
 CREATE TABLE Payment (
