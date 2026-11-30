@@ -159,6 +159,161 @@ def one_customer(customer_id):
     return jsonify(customer)
 
 
+# JSON field -> (column, max length from schema.sql, label used in error messages)
+CUSTOMER_FIELDS = {
+    "firstName": ("FirstName", 100, "First name"),
+    "lastName": ("LastName", 100, "Last name"),
+    "phoneNumber": ("PhoneNumber", 20, "Phone number"),
+    "driversLicenseNumber": ("DriversLicenseNumber", 50, "Driver's license number"),
+}
+PHONE_CHARS = set("0123456789 +-().")
+DUPLICATE_LICENSE_ERROR = "That driver's license number belongs to another customer"
+
+
+def validate_customer(data):
+    """Check a customer JSON body. Returns (values, None) or (None, error message).
+    `values` has every CUSTOMER_FIELDS key, trimmed, in CUSTOMER_FIELDS order."""
+    values = {}
+    for field, (_column, max_len, label) in CUSTOMER_FIELDS.items():
+        value = data.get(field)
+        value = value.strip() if isinstance(value, str) else ""
+        if not value:
+            return None, f"{label} is required"
+        if len(value) > max_len:
+            return None, f"{label} must be at most {max_len} characters"
+        values[field] = value
+
+    phone = values["phoneNumber"]
+    if not set(phone) <= PHONE_CHARS or sum(ch.isdigit() for ch in phone) < 7:
+        return None, ("Phone number must contain at least 7 digits "
+                      "and only digits, spaces or + - ( ) .")
+    return values, None
+
+
+@app.route("/api/customers", methods=["POST"])
+def create_customer():
+    """
+    Create an account. Body: same four fields as PUT /api/customers/<id>.
+    The CustomerID is generated here as the next CUST-NNN. Returns 201 + the customer.
+    """
+    values, error = validate_customer(request.get_json(silent=True) or {})
+    if error:
+        return jsonify(error=error), 400
+
+    columns = ", ".join(column for column, _, _ in CUSTOMER_FIELDS.values())
+    db = connect()
+    try:
+        cursor = db.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT 1 FROM Customer WHERE DriversLicenseNumber = %s",
+            (values["driversLicenseNumber"],),
+        )
+        if cursor.fetchone() is not None:
+            return jsonify(error=DUPLICATE_LICENSE_ERROR), 409
+
+        # Two sign-ups at the same moment could pick the same next ID; if the
+        # INSERT hits the primary key, just work out the next ID again.
+        for _attempt in range(3):
+            cursor.execute(
+                """SELECT COALESCE(MAX(CAST(SUBSTRING(CustomerID, 6) AS UNSIGNED)), 0) + 1 AS next
+                   FROM Customer WHERE CustomerID LIKE 'CUST-%'"""
+            )
+            customer_id = f"CUST-{int(cursor.fetchone()['next']):03d}"  # MySQL returns a Decimal
+            try:
+                cursor.execute(
+                    f"INSERT INTO Customer (CustomerID, {columns}) VALUES (%s, %s, %s, %s, %s)",
+                    (customer_id, *values.values()),
+                )
+                db.commit()
+                break
+            except mysql.connector.IntegrityError as err:
+                db.rollback()
+                if "PRIMARY" not in str(err):
+                    return jsonify(error=DUPLICATE_LICENSE_ERROR), 409
+        else:
+            return jsonify(error="Could not create the account, please try again"), 503
+
+        cursor.execute(f"SELECT {CUSTOMER_COLUMNS} FROM Customer WHERE CustomerID = %s", (customer_id,))
+        return jsonify(cursor.fetchone()), 201
+    finally:
+        db.close()
+
+
+@app.route("/api/sign-in", methods=["POST"])
+def sign_in():
+    """
+    Body: {"driversLicenseNumber": "VA-T12345678", "lastName": "Morgan"}
+    Returns the matching customer (case-insensitive match) or 401.
+    NOTE: this is a demo sign-in with no password; it identifies a customer,
+    it does not authenticate them.
+    """
+    data = request.get_json(silent=True) or {}
+    license_number = str(data.get("driversLicenseNumber") or "").strip()
+    last_name = str(data.get("lastName") or "").strip()
+    if not license_number or not last_name:
+        return jsonify(error="Driver's license number and last name are required"), 400
+
+    db = connect()
+    try:
+        cursor = db.cursor(dictionary=True)
+        cursor.execute(
+            f"""SELECT {CUSTOMER_COLUMNS} FROM Customer
+                WHERE UPPER(DriversLicenseNumber) = UPPER(%s) AND UPPER(LastName) = UPPER(%s)""",
+            (license_number, last_name),
+        )
+        customer = cursor.fetchone()
+    finally:
+        db.close()
+
+    if customer is None:
+        return jsonify(error="No account matches that driver's license number and last name"), 401
+    return jsonify(customer)
+
+
+@app.route("/api/customers/<customer_id>", methods=["PUT"])
+def update_customer(customer_id):
+    """
+    Body: {"firstName": "Alex", "lastName": "Morgan",
+           "phoneNumber": "540-555-0142", "driversLicenseNumber": "VA-T12345678"}
+    All four fields are required. Returns the updated customer.
+    """
+    values, error = validate_customer(request.get_json(silent=True) or {})
+    if error:
+        return jsonify(error=error), 400
+
+    db = connect()
+    try:
+        cursor = db.cursor(dictionary=True)
+        cursor.execute("SELECT 1 FROM Customer WHERE CustomerID = %s", (customer_id,))
+        if cursor.fetchone() is None:
+            return jsonify(error="customer not found"), 404
+
+        # DriversLicenseNumber is UNIQUE; give a clear message instead of a 500.
+        cursor.execute(
+            "SELECT 1 FROM Customer WHERE DriversLicenseNumber = %s AND CustomerID <> %s",
+            (values["driversLicenseNumber"], customer_id),
+        )
+        if cursor.fetchone() is not None:
+            return jsonify(error=DUPLICATE_LICENSE_ERROR), 409
+
+        set_clause = ", ".join(f"{column} = %s" for column, _, _ in CUSTOMER_FIELDS.values())
+        try:
+            cursor.execute(
+                f"UPDATE Customer SET {set_clause} WHERE CustomerID = %s",
+                (*values.values(), customer_id),
+            )
+            db.commit()
+        except mysql.connector.IntegrityError:
+            # Lost a race with another update using the same license number.
+            db.rollback()
+            return jsonify(error=DUPLICATE_LICENSE_ERROR), 409
+
+        cursor.execute(f"SELECT {CUSTOMER_COLUMNS} FROM Customer WHERE CustomerID = %s", (customer_id,))
+        return jsonify(cursor.fetchone())
+    finally:
+        db.close()
+
+
 @app.route("/api/customers/<customer_id>/bookings")
 def customer_bookings(customer_id):
     db = connect()
