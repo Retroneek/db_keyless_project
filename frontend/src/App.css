@@ -350,3 +350,129 @@
     transition: none;
   }
 }
+
+/* ---------- Account page ---------- */
+
+.account-card {
+  max-width: 40rem;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 3px 8px rgb(29 42 70 / 4%);
+}
+
+.account-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.875rem 1.25rem;
+  margin: 0.5rem 0 0;
+}
+
+.account-detail dt {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.account-detail dd {
+  margin: 0.125rem 0 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.account-form {
+  display: grid;
+  gap: 0.875rem;
+  margin-top: 0.5rem;
+}
+
+.account-field label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  margin-top: 1.125rem;
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--line);
+}
+
+.account-error,
+.account-success {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.625rem;
+  font-size: 0.875rem;
+}
+
+.account-error {
+  color: #8a1f1f;
+  background: #fdecec;
+}
+
+.account-success {
+  margin-bottom: 0.5rem;
+  color: #185a45;
+  background: #e3f5ed;
+}
+
+/* ---------- Signed-in user (header) ---------- */
+
+.site-user {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.site-user-name {
+  color: #d9e1f1;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.site-user-button {
+  border-color: #3a4a69;
+}
+
+/* ---------- Sign in / Create account ---------- */
+
+.signin-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+  padding: 0.25rem;
+  border-radius: 999px;
+  background: #edf1f8;
+  width: fit-content;
+}
+
+.signin-tab {
+  color: var(--muted);
+}
+
+.signin-tab:hover {
+  color: var(--ink);
+  background: #e0e6f2;
+}
+
+.signin-tab[aria-selected="true"] {
+  color: #fff;
+  background: var(--accent);
+}
+
+.signin-hint {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.signin-hint code {
+  padding: 0.05rem 0.3rem;
+  border-radius: 0.3rem;
+  background: #edf1f8;
+  font-size: 0.8125rem;
+}

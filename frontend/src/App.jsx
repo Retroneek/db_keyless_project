@@ -3,23 +3,19 @@ import Navbar from './NavigationBar';
 import VehicleFilters from './VehicleFilters';
 import VehicleGrid from './VehicleGrid';
 import ReservePage from './ReservePage';
+import AccountPage from './AccountPage';
+import SignInPage from './SignInPage';
+import { api, postJson, getSavedCustomerId, saveCustomerId } from './api';
 import './App.css';
 
-// Demo customer seeded by db/mock_data.sql; replace once there is a login.
-const CUSTOMER_ID = 'CUST-001';
-
-// fetch() wrapper: parses JSON and turns API error bodies ({ error: "..." }) into thrown Errors.
-async function api(path, options) {
-  const response = await fetch(path, options);
-  const body = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(body?.error || `Request failed (HTTP ${response.status})`);
-  }
-  return body;
-}
+// Pages that need a signed-in customer; signed-out visitors see the sign-in form instead.
+const SIGNED_IN_PAGES = ['reserve', 'bookings', 'account'];
 
 function App() {
   const [activePage, setActivePage] = useState('find');
+  const [customer, setCustomer] = useState(null);
+  // True while checking that a customer remembered from a previous visit still exists.
+  const [restoring, setRestoring] = useState(() => Boolean(getSavedCustomerId()));
   const [vehicles, setVehicles] = useState([]);
   const [selectedVehicle, setSelectedVehicle] = useState(null);
   const [bookings, setBookings] = useState([]);
@@ -35,10 +31,10 @@ function App() {
       .then(setVehicles)
       .catch((error) => console.error('Failed to load vehicles:', error));
 
-  const loadBookings = () => {
+  const loadBookings = (customerId) => {
     setBookingsLoading(true);
     setBookingsError('');
-    return api(`/api/customers/${CUSTOMER_ID}/bookings`)
+    return api(`/api/customers/${encodeURIComponent(customerId)}/bookings`)
       .then(setBookings)
       .catch((error) => setBookingsError(error.message))
       .finally(() => setBookingsLoading(false));
@@ -46,13 +42,42 @@ function App() {
 
   useEffect(() => {
     loadVehicles();
+
+    // Restore the signed-in customer from a previous visit.
+    const savedId = getSavedCustomerId();
+    if (!savedId) return;
+    api(`/api/customers/${encodeURIComponent(savedId)}`)
+      .then(setCustomer)
+      .catch((error) => {
+        // Only forget the customer if they no longer exist (e.g. the database was reset);
+        // a network error just means "not signed in this time".
+        if (error.status === 404) saveCustomerId(null);
+      })
+      .finally(() => setRestoring(false));
   }, []);
 
   // Navigate between pages; re-fetch bookings each time My Bookings is opened
   // so it always reflects the database.
   const goToPage = (page) => {
     setActivePage(page);
-    if (page === 'bookings') loadBookings();
+    if (page === 'bookings' && customer) loadBookings(customer.id);
+  };
+
+  const handleSignedIn = (signedInCustomer) => {
+    setCustomer(signedInCustomer);
+    saveCustomerId(signedInCustomer.id);
+    // Stay on the page that asked for sign-in (reserve, bookings, account);
+    // the standalone Sign in page goes back to Find a Car.
+    if (activePage === 'signin') setActivePage('find');
+    if (activePage === 'bookings') loadBookings(signedInCustomer.id);
+  };
+
+  const handleSignOut = () => {
+    setCustomer(null);
+    saveCustomerId(null);
+    setBookings([]);
+    setSelectedVehicle(null);
+    setActivePage('find');
   };
 
   const filteredVehicles = vehicles.filter((vehicle) => {
@@ -70,15 +95,11 @@ function App() {
 
   // Throws on failure so ReservePage can show the server's message (e.g. a date clash).
   const handleConfirmBooking = async ({ startDate, endDate }) => {
-    await api('/api/bookings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        customerId: CUSTOMER_ID,
-        vehicleId: selectedVehicle.id,
-        startDate,
-        endDate,
-      }),
+    await postJson('/api/bookings', {
+      customerId: customer.id,
+      vehicleId: selectedVehicle.id,
+      startDate,
+      endDate,
     });
 
     setSelectedVehicle(null);
@@ -91,11 +112,39 @@ function App() {
     setActivePage('find');
   };
 
+  // Show the sign-in form in place of a page that needs a customer (or the Sign in page itself).
+  const needsSignIn =
+    !customer && (activePage === 'signin' || SIGNED_IN_PAGES.includes(activePage));
+  const signInReason = {
+    reserve: selectedVehicle &&
+      `Sign in to reserve the ${selectedVehicle.year} ${selectedVehicle.make} ${selectedVehicle.model}.`,
+    bookings: 'Sign in to see your bookings.',
+    account: 'Sign in to view and edit your account.',
+  }[activePage];
+
+  // Signed-in pages render only once a customer is available.
+  const showPage = (page) => activePage === page && (!SIGNED_IN_PAGES.includes(page) || customer);
+
   return (
     <>
-      <Navbar activePage={activePage} setActivePage={goToPage} />
+      <Navbar
+        activePage={activePage}
+        setActivePage={goToPage}
+        customer={customer}
+        onSignOut={handleSignOut}
+      />
 
       <main className="app-content">
+        {needsSignIn && restoring && <p className="vehicle-empty">Loading…</p>}
+
+        {needsSignIn && !restoring && (
+          <SignInPage
+            key={activePage}
+            reason={signInReason}
+            onSignedIn={handleSignedIn}
+          />
+        )}
+
         {activePage === 'find' && (
           <>
             <header className="page-heading">
@@ -120,7 +169,7 @@ function App() {
           </>
         )}
 
-        {activePage === 'reserve' && selectedVehicle && (
+        {showPage('reserve') && selectedVehicle && (
           <ReservePage
             vehicle={selectedVehicle}
             onConfirm={handleConfirmBooking}
@@ -128,7 +177,7 @@ function App() {
           />
         )}
 
-        {activePage === 'bookings' && (
+        {showPage('bookings') && (
           <>
             <header className="page-heading">
               <h1>My Bookings</h1>
@@ -138,7 +187,7 @@ function App() {
             {bookingsError ? (
               <p className="vehicle-empty" role="alert">
                 Couldn't load your bookings: {bookingsError}{' '}
-                <button type="button" className="button button--secondary" onClick={loadBookings}>
+                <button type="button" className="button button--secondary" onClick={() => loadBookings(customer.id)}>
                   Retry
                 </button>
               </p>
@@ -186,11 +235,18 @@ function App() {
           </>
         )}
 
-        {activePage === 'account' && (
-          <header className="page-heading">
-            <h1>Account</h1>
-            <p>Your personal information and driver details.</p>
-          </header>
+        {showPage('account') && (
+          <>
+            <header className="page-heading">
+              <h1>Account</h1>
+              <p>Your personal information and driver details.</p>
+            </header>
+            <AccountPage
+              key={customer.id}
+              customerId={customer.id}
+              onCustomerUpdated={setCustomer}
+            />
+          </>
         )}
       </main>
     </>
